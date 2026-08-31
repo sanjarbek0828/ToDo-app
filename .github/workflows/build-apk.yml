@@ -6,6 +6,9 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build & Package Android APK
@@ -27,21 +30,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK & Build Tools
-        uses: android-actions/setup-android@v3
-
       - name: Install Node Dependencies
         run: |
-          npm ci || npm install
+          npm ci
 
-      - name: Build Application Bundle
+      - name: Build Web Application
         run: |
           npm run build
 
-      - name: Ensure Android Capacitor Project is Initialized
+      - name: Sync Capacitor Android
         run: |
           if [ ! -d "android" ]; then
-            echo "Initializing Capacitor Android platform..."
             npx cap add android
           fi
           npx cap sync android
@@ -54,7 +53,7 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release-key.jks
 
-      # Build Debug APK
+      # Build Debug APK via Gradle
       - name: Build Android Debug APK
         run: |
           cd android
