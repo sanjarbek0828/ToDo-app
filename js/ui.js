@@ -1,6 +1,7 @@
 /**
- * UI Rendering & Interaction Module
+ * UI Rendering & Interaction Module (High Performance)
  * Handles DOM updates, Drag & Drop, Mobile Touch Swipe Gestures, Confetti & Modals.
+ * Optimized for 60/120fps smooth mobile touch performance.
  */
 
 import { t, getLanguage } from './i18n.js';
@@ -17,11 +18,6 @@ export const ICONS = {
   bell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>`,
   drag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`,
-  chevronDown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`,
-  chevronUp: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>`,
-  search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`,
-  x: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
-  fire: `🔥`,
   inbox: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>`
 };
 
@@ -69,10 +65,12 @@ export const UI = {
     const container = document.getElementById('categoriesScroll');
     if (!container) return;
 
-    // Calculate count per category
-    const counts = { all: taskList.filter(t => !t.completed).length };
-    categories.forEach(cat => {
-      counts[cat.id] = taskList.filter(t => t.category === cat.id && !t.completed).length;
+    const counts = { all: 0 };
+    taskList.forEach(t => {
+      if (!t.completed) {
+        counts.all++;
+        counts[t.category] = (counts[t.category] || 0) + 1;
+      }
     });
 
     let html = `
@@ -85,11 +83,12 @@ export const UI = {
 
     categories.forEach(cat => {
       const isActive = cat.id === activeCategoryId;
+      const count = counts[cat.id] || 0;
       html += `
         <button class="category-chip ${isActive ? 'active' : ''}" data-category-id="${cat.id}">
           <span class="chip-dot" style="background: ${cat.color || 'var(--color-primary)'};"></span>
           <span>${cat.name}</span>
-          <span class="chip-count">${counts[cat.id] || 0}</span>
+          <span class="chip-count">${count}</span>
         </button>
       `;
     });
@@ -124,21 +123,26 @@ export const UI = {
     }
 
     const catMap = {};
-    categories.forEach(c => (catMap[c.id] = c));
+    for (let i = 0; i < categories.length; i++) {
+      catMap[categories[i].id] = categories[i];
+    }
 
     let html = '';
 
-    tasks.forEach(task => {
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i];
       const cat = catMap[task.category] || { name: task.category, color: '#6366f1' };
       const dueInfo = this.formatDueDate(task.dueDate);
       const isCompleted = task.completed;
       const subtasks = task.subtasks || [];
-      const completedSubCount = subtasks.filter(s => s.completed).length;
+      let completedSubCount = 0;
+      for (let s = 0; s < subtasks.length; s++) {
+        if (subtasks[s].completed) completedSubCount++;
+      }
       const subtaskPercent = subtasks.length > 0 ? Math.round((completedSubCount / subtasks.length) * 100) : 0;
 
       html += `
-        <div class="task-item-wrapper animate-task-enter" data-task-id="${task.id}" draggable="true">
-          <!-- Mobile Swipe Indicators -->
+        <div class="task-item-wrapper animate-task-enter" data-task-id="${task.id}">
           <div class="swipe-action-bg complete">
             ${ICONS.check} <span>Done</span>
           </div>
@@ -164,13 +168,12 @@ export const UI = {
                 <button class="task-action-btn delete-btn" data-action="delete-task" data-task-id="${task.id}" title="${t('btn_delete')}">
                   ${ICONS.trash}
                 </button>
-                <div class="task-action-btn drag-handle" title="Drag to reorder">
+                <div class="task-action-btn drag-handle" draggable="true" title="Drag to reorder">
                   ${ICONS.drag}
                 </div>
               </div>
             </div>
 
-            <!-- Task Meta Row -->
             <div class="task-meta-row">
               <div class="task-tags-group">
                 <span class="badge badge-category" style="background: ${cat.color}22; color: ${cat.color};">
@@ -185,19 +188,18 @@ export const UI = {
                   </span>
                 ` : ''}
                 ${task.recurring && task.recurring !== 'none' ? `
-                  <span class="badge badge-recurring" title="${t(`recurring_${task.recurring}`)}">
+                  <span class="badge badge-recurring">
                     ${ICONS.repeat} ${t(`recurring_${task.recurring}`)}
                   </span>
                 ` : ''}
                 ${task.reminder && task.reminder !== 'none' ? `
-                  <span class="badge badge-reminder" title="${t(`reminder_${task.reminder}`)}">
+                  <span class="badge badge-reminder">
                     ${ICONS.bell}
                   </span>
                 ` : ''}
               </div>
             </div>
 
-            <!-- Subtasks Accordion -->
             ${subtasks.length > 0 ? `
               <div class="subtasks-section">
                 <div class="subtasks-header" data-action="toggle-subtasks-view">
@@ -222,14 +224,14 @@ export const UI = {
           </div>
         </div>
       `;
-    });
+    }
 
     container.innerHTML = html;
     this.attachTaskInteractions(container, callbacks);
   },
 
   /**
-   * Attaches Touch Swipe Gestures & HTML5 Drag & Drop reordering.
+   * Attaches Touch Swipe Gestures with requestAnimationFrame for 60fps responsiveness.
    */
   attachTaskInteractions(container, callbacks) {
     const wrappers = container.querySelectorAll('.task-item-wrapper');
@@ -239,15 +241,16 @@ export const UI = {
       const card = wrapper.querySelector('.task-card');
       const swipeCompleteBg = wrapper.querySelector('.swipe-action-bg.complete');
       const swipeDeleteBg = wrapper.querySelector('.swipe-action-bg.delete');
+      const dragHandle = wrapper.querySelector('.drag-handle');
 
-      // --- 1. Touch Swipe Gestures for Mobile ---
       let startX = 0;
       let startY = 0;
       let currentX = 0;
       let isSwiping = false;
+      let rafId = null;
 
       wrapper.addEventListener('touchstart', (e) => {
-        if (e.target.closest('.drag-handle')) return; // Don't swipe if touching drag handle
+        if (e.target.closest('.drag-handle') || e.target.closest('button') || e.target.closest('.custom-checkbox')) return;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
         isSwiping = false;
@@ -260,74 +263,79 @@ export const UI = {
         const deltaX = touchX - startX;
         const deltaY = touchY - startY;
 
-        // Detect horizontal swipe vs vertical scroll
-        if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 10) {
+        // If horizontal movement is dominant
+        if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 12) {
           isSwiping = true;
           currentX = deltaX;
-          card.style.transform = `translateX(${deltaX}px)`;
 
-          if (deltaX > 20) {
-            swipeCompleteBg.style.opacity = Math.min(1, deltaX / 80);
-            swipeDeleteBg.style.opacity = 0;
-          } else if (deltaX < -20) {
-            swipeDeleteBg.style.opacity = Math.min(1, Math.abs(deltaX) / 80);
-            swipeCompleteBg.style.opacity = 0;
+          if (!rafId) {
+            rafId = requestAnimationFrame(() => {
+              card.style.transform = `translate3d(${currentX}px, 0, 0)`;
+              if (currentX > 20) {
+                swipeCompleteBg.style.opacity = Math.min(1, currentX / 75);
+                swipeDeleteBg.style.opacity = 0;
+              } else if (currentX < -20) {
+                swipeDeleteBg.style.opacity = Math.min(1, Math.abs(currentX) / 75);
+                swipeCompleteBg.style.opacity = 0;
+              } else {
+                swipeCompleteBg.style.opacity = 0;
+                swipeDeleteBg.style.opacity = 0;
+              }
+              rafId = null;
+            });
           }
         }
       }, { passive: true });
 
       wrapper.addEventListener('touchend', () => {
         if (!isSwiping) return;
-        card.style.transition = 'transform 0.25s ease';
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
 
-        if (currentX > 85) {
-          // Trigger complete action
+        card.style.transition = 'transform 0.18s ease-out';
+
+        if (currentX > 80) {
           Notifications.hapticNotification('success');
           callbacks.onToggleTask(taskId);
-        } else if (currentX < -85) {
-          // Trigger delete action
+        } else if (currentX < -80) {
           Notifications.hapticImpact('heavy');
           callbacks.onDeleteTask(taskId);
         }
 
-        // Reset positions
-        card.style.transform = 'translateX(0)';
+        card.style.transform = 'translate3d(0, 0, 0)';
         setTimeout(() => {
           card.style.transition = '';
           swipeCompleteBg.style.opacity = 0;
           swipeDeleteBg.style.opacity = 0;
-        }, 250);
+        }, 180);
 
         isSwiping = false;
         currentX = 0;
       });
 
-      // --- 2. HTML5 Drag & Drop for Task Reordering ---
-      wrapper.addEventListener('dragstart', (e) => {
-        wrapper.classList.add('dragging');
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', taskId);
-        Notifications.hapticImpact('light');
-      });
+      // Drag and drop only from drag handle
+      if (dragHandle) {
+        dragHandle.addEventListener('dragstart', (e) => {
+          wrapper.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', taskId);
+          Notifications.hapticImpact('light');
+        });
 
-      wrapper.addEventListener('dragend', () => {
-        wrapper.classList.remove('dragging');
-        wrappers.forEach(w => w.classList.remove('drag-over'));
-      });
+        dragHandle.addEventListener('dragend', () => {
+          wrapper.classList.remove('dragging');
+        });
+      }
 
       wrapper.addEventListener('dragover', (e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        wrapper.classList.add('drag-over');
-      });
-
-      wrapper.addEventListener('dragleave', () => {
-        wrapper.classList.remove('drag-over');
       });
 
       wrapper.addEventListener('drop', (e) => {
         e.preventDefault();
-        wrapper.classList.remove('drag-over');
         const sourceId = e.dataTransfer.getData('text/plain');
         if (sourceId && sourceId !== taskId) {
           Notifications.hapticImpact('medium');
@@ -390,7 +398,7 @@ export const UI = {
 
       html += `
         <div class="chart-col">
-          <div class="chart-bar-wrap" title="${d.date}: ${d.count} completed">
+          <div class="chart-bar-wrap" title="${d.date}: ${d.count}">
             <div class="chart-bar-fill" style="height: ${heightPercent}%;"></div>
           </div>
           <span class="chart-day-label ${d.isToday ? 'today' : ''}">${dayLabel}</span>
@@ -419,10 +427,10 @@ export const UI = {
 
     setTimeout(() => {
       toast.style.opacity = '0';
-      toast.style.transform = 'translateY(-10px)';
-      toast.style.transition = 'all 0.3s ease';
-      setTimeout(() => toast.remove(), 300);
-    }, 3200);
+      toast.style.transform = 'translate3d(0, -6px, 0)';
+      toast.style.transition = 'all 0.18s ease-out';
+      setTimeout(() => toast.remove(), 200);
+    }, 2500);
   },
 
   /**
@@ -432,20 +440,20 @@ export const UI = {
     const container = document.getElementById('confettiContainer');
     if (!container) return;
 
-    const colors = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6'];
-    const particleCount = 45;
+    const colors = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#ec4899'];
+    const particleCount = 30;
 
     for (let i = 0; i < particleCount; i++) {
       const piece = document.createElement('div');
       piece.className = 'confetti-piece';
       piece.style.left = `${Math.random() * 100}vw`;
       piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
-      piece.style.transform = `scale(${0.5 + Math.random() * 0.8})`;
-      piece.style.animationDelay = `${Math.random() * 0.4}s`;
-      piece.style.animationDuration = `${1.8 + Math.random() * 1.2}s`;
+      piece.style.transform = `scale(${0.6 + Math.random() * 0.6})`;
+      piece.style.animationDelay = `${Math.random() * 0.25}s`;
+      piece.style.animationDuration = `${1.6 + Math.random() * 0.8}s`;
       container.appendChild(piece);
 
-      setTimeout(() => piece.remove(), 3000);
+      setTimeout(() => piece.remove(), 2400);
     }
   },
 
